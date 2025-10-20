@@ -1,0 +1,197 @@
+// AgroVR - GPU-Accelerated Crop Growth Simulation
+// Parallel Architecture: Each crop runs on a separate GPU thread
+// Computer Graphics: Real-time procedural growth modeling
+
+#pragma kernel UpdateCropGrowth
+#pragma kernel CalculateYield
+
+// Crop data structure
+struct CropData
+{
+    float3 position;
+    float growthStage;          // 0.0 to 5.0 (seed to harvest)
+    float health;               // 0.0 to 1.0
+    float waterLevel;           // 0.0 to 1.0
+    float nutrientLevel;        // 0.0 to 1.0
+    float sunlightReceived;     // 0.0 to 1.0
+    float temperature;          // Celsius
+    float yield;                // Expected harvest amount
+    float3 growthDirection;     // For visual rendering
+    float age;                  // Days since planting
+};
+
+// Environmental parameters
+RWStructuredBuffer<CropData> crops;
+int cropCount;
+float deltaTime;
+float globalSunlight;
+float globalTemperature;
+float globalRainfall;
+float timeOfDay;                // 0.0 to 24.0
+
+// Growth parameters (biological model)
+float optimalTemperatureMin;
+float optimalTemperatureMax;
+float optimalWaterLevel;
+float growthRate;
+float waterConsumptionRate;
+float nutrientConsumptionRate;
+
+// SDG Metrics
+RWStructuredBuffer<float> sdgMetrics; // [0]=water efficiency, [1]=yield, [2]=resource efficiency
+
+// Noise function for natural variation
+float hash(float n)
+{
+    return frac(sin(n) * 43758.5453123);
+}
+
+float noise(float3 x)
+{
+    float3 p = floor(x);
+    float3 f = frac(x);
+    f = f * f * (3.0 - 2.0 * f);
+    
+    float n = p.x + p.y * 57.0 + 113.0 * p.z;
+    return lerp(lerp(lerp(hash(n + 0.0), hash(n + 1.0), f.x),
+                     lerp(hash(n + 57.0), hash(n + 58.0), f.x), f.y),
+                lerp(lerp(hash(n + 113.0), hash(n + 114.0), f.x),
+                     lerp(hash(n + 170.0), hash(n + 171.0), f.x), f.y), f.z);
+}
+
+// Calculate temperature stress factor
+float CalculateTemperatureStress(float temp)
+{
+    if (temp < optimalTemperatureMin || temp > optimalTemperatureMax)
+    {
+        float deviation = min(abs(temp - optimalTemperatureMin), 
+                             abs(temp - optimalTemperatureMax));
+        return max(0.0, 1.0 - (deviation / 10.0)); // Stress increases with deviation
+    }
+    return 1.0; // Optimal temperature
+}
+
+// Calculate water stress factor
+float CalculateWaterStress(float waterLevel)
+{
+    float deviation = abs(waterLevel - optimalWaterLevel);
+    return max(0.0, 1.0 - deviation);
+}
+
+// Photosynthesis simulation (sunlight + water + CO2 -> growth)
+float CalculatePhotosynthesis(float sunlight, float water, float temp)
+{
+    float tempFactor = CalculateTemperatureStress(temp);
+    float waterFactor = CalculateWaterStress(water);
+    
+    // Simplified photosynthesis model
+    return sunlight * waterFactor * tempFactor * 0.5;
+}
+
+[numthreads(128,1,1)]
+void UpdateCropGrowth (uint3 id : SV_DispatchThreadID)
+{
+    uint index = id.x;
+    if (index >= (uint)cropCount) return;
+    
+    CropData crop = crops[index];
+    
+    // Skip if crop is dead or fully grown
+    if (crop.health <= 0.0 || crop.growthStage >= 5.0) 
+    {
+        crops[index] = crop;
+        return;
+    }
+    
+    // Update age
+    crop.age += deltaTime;
+    
+    // Calculate sunlight based on time of day (simple day/night cycle)
+    float sunlightFactor = max(0.0, sin((timeOfDay / 24.0) * 3.14159 * 2.0));
+    crop.sunlightReceived = globalSunlight * sunlightFactor;
+    
+    // Update temperature (with daily variation)
+    float tempVariation = noise(float3(crop.position.x * 0.1, crop.position.z * 0.1, crop.age * 0.01)) * 5.0;
+    crop.temperature = globalTemperature + tempVariation;
+    
+    // Water absorption from rainfall
+    crop.waterLevel += globalRainfall * deltaTime * 0.1;
+    crop.waterLevel = saturate(crop.waterLevel);
+    
+    // Calculate growth based on photosynthesis
+    float photosynthesisRate = CalculatePhotosynthesis(
+        crop.sunlightReceived, 
+        crop.waterLevel, 
+        crop.temperature
+    );
+    
+    // Resource consumption
+    crop.waterLevel -= waterConsumptionRate * deltaTime * (1.0 + crop.growthStage * 0.2);
+    crop.nutrientLevel -= nutrientConsumptionRate * deltaTime * (1.0 + crop.growthStage * 0.15);
+    
+    // Clamp resources
+    crop.waterLevel = saturate(crop.waterLevel);
+    crop.nutrientLevel = saturate(crop.nutrientLevel);
+    
+    // Health calculation based on stress factors
+    float tempStress = CalculateTemperatureStress(crop.temperature);
+    float waterStress = CalculateWaterStress(crop.waterLevel);
+    float nutrientStress = crop.nutrientLevel;
+    
+    float overallHealth = (tempStress + waterStress + nutrientStress) / 3.0;
+    crop.health = lerp(crop.health, overallHealth, deltaTime * 0.1);
+    
+    // Growth progression
+    if (crop.health > 0.3) // Only grow if reasonably healthy
+    {
+        float growthIncrement = photosynthesisRate * growthRate * deltaTime * crop.health;
+        crop.growthStage += growthIncrement;
+        crop.growthStage = min(crop.growthStage, 5.0);
+    }
+    else
+    {
+        // Plant withers if too unhealthy
+        crop.health -= deltaTime * 0.05;
+    }
+    
+    // Natural variation in growth direction (for realistic rendering)
+    float randomFactor = noise(float3(crop.position.x, crop.age, crop.position.z));
+    crop.growthDirection = normalize(float3(
+        sin(randomFactor * 6.28) * 0.1,
+        1.0,
+        cos(randomFactor * 6.28) * 0.1
+    ));
+    
+    // Write back to buffer
+    crops[index] = crop;
+}
+
+[numthreads(128,1,1)]
+void CalculateYield (uint3 id : SV_DispatchThreadID)
+{
+    uint index = id.x;
+    if (index >= (uint)cropCount) return;
+    
+    CropData crop = crops[index];
+    
+    // Yield calculation based on final growth stage and health
+    if (crop.growthStage >= 4.5) // Harvestable stage
+    {
+        crop.yield = crop.growthStage * crop.health * 10.0; // kg per plant
+        
+        // SDG Metric: Resource efficiency (yield per water used)
+        float waterUsed = (1.0 - crop.waterLevel) + crop.age * waterConsumptionRate;
+        float efficiency = crop.yield / max(waterUsed, 0.1);
+        
+        // Atomic add for parallel aggregation (simplified - would need InterlockedAdd in real implementation)
+        sdgMetrics[0] += efficiency;
+        sdgMetrics[1] += crop.yield;
+        sdgMetrics[2] += crop.health;
+    }
+    else
+    {
+        crop.yield = 0.0;
+    }
+    
+    crops[index] = crop;
+}

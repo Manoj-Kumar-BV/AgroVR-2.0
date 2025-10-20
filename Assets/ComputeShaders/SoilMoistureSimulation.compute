@@ -1,0 +1,104 @@
+// AgroVR - GPU-Based Soil Moisture Simulation
+// Parallel Architecture: Grid-based parallel diffusion
+// Computer Graphics: Real-time moisture visualization
+
+#pragma kernel UpdateSoilMoisture
+#pragma kernel DiffuseMoisture
+
+// Soil cell structure
+struct SoilCell
+{
+    float moisture;         // 0.0 to 1.0
+    float nutrients;        // 0.0 to 1.0
+    float temperature;      // Celsius
+    float permeability;     // How fast water flows (soil type dependent)
+    float3 position;
+};
+
+// Buffers
+RWStructuredBuffer<SoilCell> soilGrid;
+RWStructuredBuffer<SoilCell> soilGridTemp; // For diffusion calculations
+int gridWidth;
+int gridHeight;
+float deltaTime;
+float evaporationRate;
+float rainfallAmount;
+float diffusionRate;
+
+// Get soil cell index from 2D coordinates
+int GetIndex(int x, int y)
+{
+    // Clamp to grid boundaries
+    x = clamp(x, 0, gridWidth - 1);
+    y = clamp(y, 0, gridHeight - 1);
+    return y * gridWidth + x;
+}
+
+// Get 2D coordinates from index
+int2 GetCoords(int index)
+{
+    return int2(index % gridWidth, index / gridWidth);
+}
+
+[numthreads(16,16,1)]
+void UpdateSoilMoisture (uint3 id : SV_DispatchThreadID)
+{
+    int x = id.x;
+    int y = id.y;
+    
+    if (x >= gridWidth || y >= gridHeight) return;
+    
+    int index = GetIndex(x, y);
+    SoilCell cell = soilGrid[index];
+    
+    // Add rainfall (parallel across all cells)
+    cell.moisture += rainfallAmount * deltaTime;
+    
+    // Evaporation (temperature-dependent)
+    float evapRate = evaporationRate * (1.0 + (cell.temperature - 20.0) / 30.0);
+    cell.moisture -= evapRate * deltaTime * cell.moisture;
+    
+    // Clamp moisture
+    cell.moisture = saturate(cell.moisture);
+    
+    // Nutrient leaching (water carries nutrients away)
+    if (cell.moisture > 0.8)
+    {
+        cell.nutrients -= 0.01 * deltaTime;
+        cell.nutrients = max(cell.nutrients, 0.0);
+    }
+    
+    soilGrid[index] = cell;
+}
+
+[numthreads(16,16,1)]
+void DiffuseMoisture (uint3 id : SV_DispatchThreadID)
+{
+    int x = id.x;
+    int y = id.y;
+    
+    if (x >= gridWidth || y >= gridHeight) return;
+    
+    int index = GetIndex(x, y);
+    SoilCell cell = soilGrid[index];
+    
+    // Get neighboring cells (4-way connectivity)
+    SoilCell north = soilGrid[GetIndex(x, y + 1)];
+    SoilCell south = soilGrid[GetIndex(x, y - 1)];
+    SoilCell east = soilGrid[GetIndex(x + 1, y)];
+    SoilCell west = soilGrid[GetIndex(x - 1, y)];
+    
+    // Calculate average moisture of neighbors
+    float avgNeighborMoisture = (north.moisture + south.moisture + east.moisture + west.moisture) / 4.0;
+    
+    // Diffusion: moisture flows from high to low concentration
+    float moistureDiff = avgNeighborMoisture - cell.moisture;
+    float diffusion = moistureDiff * diffusionRate * cell.permeability * deltaTime;
+    
+    // Apply diffusion
+    cell.moisture += diffusion;
+    cell.moisture = saturate(cell.moisture);
+    
+    // Write to temporary buffer (to avoid read/write conflicts)
+    soilGridTemp[index] = cell;
+}

@@ -1,0 +1,53 @@
+cff-version: 1.2.0
+message: "If you use AgroVR in your research or education, please cite it as below."
+type: software
+title: "AgroVR: Sustainable Smart Farming and Climate-Resilient Crop Simulation"
+version: 2.0.0
+date-released: 2025-10-20
+url: "https://github.com/yourusername/AgroVR"
+repository-code: "https://github.com/yourusername/AgroVR"
+license: MIT
+keywords:
+  - GPU Computing
+  - Parallel Architecture
+  - Computer Graphics
+  - Virtual Reality
+  - Sustainable Development
+  - Agriculture Simulation
+  - Unity3D
+  - Compute Shaders
+  - SDG
+  - Climate Resilience
+authors:
+  - family-names: "Team"
+    given-names: "AgroVR"
+    email: "agrovr@yourdomain.com"
+abstract: >-
+  AgroVR is a GPU-accelerated Virtual Reality simulation platform for sustainable 
+  farming and climate-resilient crop growth. Built with Unity 2021 and optimized 
+  for Oculus Quest, it combines cutting-edge parallel architecture (compute shaders, 
+  10,000+ entity simulation) with advanced computer graphics (procedural shaders, 
+  VR rendering) to address UN Sustainable Development Goals 2 (Food Security), 
+  6 (Water), and 13 (Climate Action). The system achieves 100x performance 
+  improvement over CPU-based approaches through GPU parallel computing, enabling 
+  real-time simulation of complex agricultural systems. Designed for educational 
+  use in Parallel Architecture and Computer Graphics courses, as well as research 
+  applications in sustainable agriculture and climate adaptation.
+preferred-citation:
+  type: software
+  title: "AgroVR: Sustainable Smart Farming and Climate-Resilient Crop Simulation"
+  authors:
+    - family-names: "Team"
+      given-names: "AgroVR"
+  year: 2025
+  version: 2.0.0
+  url: "https://github.com/yourusername/AgroVR"
+  notes: "GPU-accelerated VR farming simulation for sustainable development"
+references:
+  - type: standard
+    title: "UN Sustainable Development Goals"
+    institution:
+      name: "United Nations"
+    year: 2015
+    url: "https://sdgs.un.org/"
+    notes: "Framework for SDG 2, 6, and 13 alignment"

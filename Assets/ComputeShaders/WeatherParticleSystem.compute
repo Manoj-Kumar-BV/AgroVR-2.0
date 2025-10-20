@@ -1,0 +1,124 @@
+// AgroVR - GPU Weather Particle System
+// Parallel Architecture: Massively parallel particle simulation
+// Computer Graphics: Real-time weather effects
+
+#pragma kernel InitializeParticles
+#pragma kernel UpdateRainParticles
+#pragma kernel UpdateCloudParticles
+
+struct WeatherParticle
+{
+    float3 position;
+    float3 velocity;
+    float life;
+    float size;
+    float4 color;
+    int type; // 0=rain, 1=cloud, 2=mist
+};
+
+RWStructuredBuffer<WeatherParticle> particles;
+int particleCount;
+float deltaTime;
+float3 windVelocity;
+float3 gravity;
+float3 emitterPosition;
+float3 emitterSize;
+float weatherIntensity; // 0.0 to 1.0
+
+// Random number generation
+float rand(float2 co)
+{
+    return frac(sin(dot(co.xy, float2(12.9898, 78.233))) * 43758.5453);
+}
+
+[numthreads(256,1,1)]
+void InitializeParticles (uint3 id : SV_DispatchThreadID)
+{
+    uint index = id.x;
+    if (index >= (uint)particleCount) return;
+    
+    WeatherParticle p;
+    
+    // Random position within emitter bounds
+    float randX = rand(float2(index, 0.0)) * 2.0 - 1.0;
+    float randZ = rand(float2(index, 1.0)) * 2.0 - 1.0;
+    
+    p.position = emitterPosition + float3(
+        randX * emitterSize.x,
+        emitterSize.y,
+        randZ * emitterSize.z
+    );
+    
+    p.velocity = float3(0, -5.0, 0); // Falling rain
+    p.life = rand(float2(index, 2.0)) * 5.0;
+    p.size = 0.05 + rand(float2(index, 3.0)) * 0.05;
+    p.color = float4(0.6, 0.7, 1.0, 0.5);
+    p.type = 0; // Rain
+    
+    particles[index] = p;
+}
+
+[numthreads(256,1,1)]
+void UpdateRainParticles (uint3 id : SV_DispatchThreadID)
+{
+    uint index = id.x;
+    if (index >= (uint)particleCount) return;
+    
+    WeatherParticle p = particles[index];
+    
+    if (p.type != 0) return; // Only rain particles
+    
+    // Update life
+    p.life -= deltaTime;
+    
+    // Reset particle if dead
+    if (p.life <= 0.0 || p.position.y < 0.0)
+    {
+        float randX = rand(float2(index, p.life)) * 2.0 - 1.0;
+        float randZ = rand(float2(index + 1000, p.life)) * 2.0 - 1.0;
+        
+        p.position = emitterPosition + float3(
+            randX * emitterSize.x,
+            emitterSize.y,
+            randZ * emitterSize.z
+        );
+        p.life = 5.0;
+        p.velocity.y = -5.0 * weatherIntensity;
+    }
+    
+    // Physics update (parallel for all particles)
+    p.velocity += gravity * deltaTime;
+    p.velocity += windVelocity * deltaTime * 0.5;
+    p.position += p.velocity * deltaTime;
+    
+    // Add slight randomness for natural look
+    float wobble = rand(float2(p.position.x, p.position.z + deltaTime));
+    p.position.x += sin(wobble * 6.28) * 0.01;
+    
+    particles[index] = p;
+}
+
+[numthreads(256,1,1)]
+void UpdateCloudParticles (uint3 id : SV_DispatchThreadID)
+{
+    uint index = id.x;
+    if (index >= (uint)particleCount) return;
+    
+    WeatherParticle p = particles[index];
+    
+    if (p.type != 1) return; // Only cloud particles
+    
+    // Slow drift with wind
+    p.position += windVelocity * deltaTime * 0.2;
+    
+    // Wrap around boundaries
+    if (p.position.x > emitterPosition.x + emitterSize.x)
+        p.position.x = emitterPosition.x - emitterSize.x;
+    if (p.position.x < emitterPosition.x - emitterSize.x)
+        p.position.x = emitterPosition.x + emitterSize.x;
+    
+    // Gentle vertical bobbing
+    p.position.y += sin(deltaTime * 0.5 + index * 0.1) * 0.01;
+    
+    particles[index] = p;
+}
