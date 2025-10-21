@@ -146,7 +146,7 @@ namespace AgroVR
             else if (score >= 50f)
                 icon.color = Color.yellow; // Good
             else if (score >= 25f)
-                icon.color = Color.orange; // Fair
+                icon.color = new Color(1f, 0.5f, 0f); // Orange/Fair
             else
                 icon.color = Color.red; // Poor
         }

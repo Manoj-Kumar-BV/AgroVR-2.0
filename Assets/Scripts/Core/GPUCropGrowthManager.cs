@@ -4,6 +4,7 @@ using Unity.Jobs;
 using Unity.Burst;
 using Unity.Mathematics;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 
 namespace AgroVR
 {
@@ -61,19 +62,21 @@ namespace AgroVR
         // Visual instances
         private List<GameObject> cropInstances = new List<GameObject>();
         
-        // Crop data structure (matches compute shader)
+        // Crop data structure (matches compute shader - 68 bytes total)
+        [StructLayout(LayoutKind.Explicit, Size = 68)]
         struct CropData
         {
-            public Vector3 position;
-            public float growthStage;
-            public float health;
-            public float waterLevel;
-            public float nutrientLevel;
-            public float sunlightReceived;
-            public float temperature;
-            public float yield;
-            public Vector3 growthDirection;
-            public float age;
+            [FieldOffset(0)] public Vector3 position;           // 12 bytes
+            [FieldOffset(12)] public float growthStage;         // 4 bytes
+            [FieldOffset(16)] public float health;              // 4 bytes
+            [FieldOffset(20)] public float waterLevel;          // 4 bytes
+            [FieldOffset(24)] public float nutrientLevel;       // 4 bytes
+            [FieldOffset(28)] public float sunlightReceived;    // 4 bytes
+            [FieldOffset(32)] public float temperature;         // 4 bytes
+            [FieldOffset(36)] public float yield;               // 4 bytes
+            [FieldOffset(40)] public Vector3 growthDirection;   // 12 bytes
+            [FieldOffset(52)] public float age;                 // 4 bytes
+            // Padding to 68 bytes is automatic with Size = 68
         }
         
         void Start()
@@ -95,8 +98,8 @@ namespace AgroVR
             updateGrowthKernel = cropGrowthCompute.FindKernel("UpdateCropGrowth");
             calculateYieldKernel = cropGrowthCompute.FindKernel("CalculateYield");
             
-            // Create buffers
-            int stride = sizeof(float) * 16; // CropData size
+            // Create buffers - 68 bytes to match compute shader struct
+            int stride = 68; // Explicit size matching GPU struct
             cropBuffer = new ComputeBuffer(numberOfCrops, stride);
             sdgMetricsBuffer = new ComputeBuffer(3, sizeof(float));
             

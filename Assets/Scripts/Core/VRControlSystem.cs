@@ -87,9 +87,11 @@ namespace AgroVR
         
         void HandleVRInput()
         {
-            // VR Controller Input (example using OVR)
-            // Replace with your actual VR input system
+            // VR Controller Input (Disabled - requires Oculus Integration package)
+            // To enable VR: Install Oculus Integration from Asset Store
+            // Then uncomment the code below:
             
+            /*
             // Right trigger = Water crops
             if (OVRInput.Get(OVRInput.Button.PrimaryIndexTrigger, OVRInput.Controller.RTouch))
             {
@@ -117,8 +119,9 @@ namespace AgroVR
             {
                 isApplyingFertilizer = false;
             }
+            */
             
-            // Alternative: Keyboard controls for testing in editor
+            // Keyboard controls for testing (works without VR)
             if (Input.GetKey(KeyCode.W))
             {
                 Vector3 rayOrigin = Camera.main.transform.position;
